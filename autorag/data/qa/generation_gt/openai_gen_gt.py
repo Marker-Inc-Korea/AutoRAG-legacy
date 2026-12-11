@@ -1,4 +1,5 @@
 import itertools
+import re
 from typing import Dict
 
 from openai import AsyncClient
@@ -33,7 +34,7 @@ async def make_gen_gt_openai(
 		],
 		"text_format": Response,
 	}
-	if not model_name.startswith(("o1", "o3", "o4", "gpt-5")):
+	if not re.match(r"^(?:o\d+|gpt-(?:[5-9]|\d{2,}))(?:[.\-]|$)", model_name):
 		parse_kwargs["temperature"] = 0.0
 	completion = await client.responses.parse(**parse_kwargs)
 	response: Response = completion.output_parsed

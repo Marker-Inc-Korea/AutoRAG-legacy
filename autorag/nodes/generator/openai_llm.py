@@ -18,32 +18,24 @@ from autorag.utils.util import (
 
 logger = logging.getLogger("AutoRAG")
 
-GPT_5_LONG_CONTEXT = (
-	1_050_000  # gpt-5.4 / gpt-5.5 / gpt-5.6 families share a 1.05M context window
-)
-
-# gpt-5 family prefixes that support the 1.05M context window.
-# Used as a fallback for dated snapshots (e.g. gpt-5.6-sol-2026-07-09)
-# that are not listed explicitly in MAX_TOKEN_DICT.
+DEFAULT_MAX_TOKEN_SIZE = 1_050_000
+GPT_5_LONG_CONTEXT = DEFAULT_MAX_TOKEN_SIZE
 GPT_5_LONG_CONTEXT_PREFIXES = ("gpt-5.4", "gpt-5.5", "gpt-5.6")
+RESPONSES_API_MODEL_PATTERN = re.compile(r"^(?:gpt-(?:[5-9]|\d{2,})|o(?:[5-9]|\d{2,}))(?:[.\-]|$)")
+LEGACY_REASONING_MODEL_PATTERN = re.compile(r"^o[134](?:[.\-]|$)")
 
-# Only models still served by the OpenAI API are listed. Models retired per
-# https://developers.openai.com/api/docs/deprecations (gpt-5, gpt-5.1,
-# gpt-5-mini/nano, chatgpt-4o-latest, o1-preview, o1-mini, gpt-4-32k,
-# gpt-4 vision/turbo previews, gpt-3.5-turbo-0613/16k snapshots, ...)
-# are intentionally excluded so they fail fast with a clear error.
-MAX_TOKEN_DICT = {  # model name : token limit
-	# gpt-5.6 family (July 2026) - 1.05M context window
-	"gpt-5.6": GPT_5_LONG_CONTEXT,  # alias routing to gpt-5.6-sol
+MAX_TOKEN_DICT = {
+	"gpt-6.2": DEFAULT_MAX_TOKEN_SIZE,
+	"gpt-6.1": DEFAULT_MAX_TOKEN_SIZE,
+	"gpt-6": DEFAULT_MAX_TOKEN_SIZE,
+	"gpt-5.6": GPT_5_LONG_CONTEXT,
 	"gpt-5.6-sol": GPT_5_LONG_CONTEXT,
 	"gpt-5.6-terra": GPT_5_LONG_CONTEXT,
 	"gpt-5.6-luna": GPT_5_LONG_CONTEXT,
 	"gpt-5.6-pro": GPT_5_LONG_CONTEXT,
-	# gpt-5.5 (April 2026)
 	"gpt-5.5": GPT_5_LONG_CONTEXT,
 	"gpt-5.5-pro": GPT_5_LONG_CONTEXT,
 	"gpt-5.5-chat-latest": GPT_5_LONG_CONTEXT,
-	# gpt-5.4
 	"gpt-5.4": GPT_5_LONG_CONTEXT,
 	"gpt-5.4-pro": GPT_5_LONG_CONTEXT,
 	"gpt-5.4-mini": GPT_5_LONG_CONTEXT,
@@ -79,22 +71,21 @@ MAX_TOKEN_DICT = {  # model name : token limit
 }
 
 
-def get_max_token_size(llm: str) -> Optional[int]:
-	"""Resolve the context window size for an OpenAI model name.
+def is_responses_api_model(llm: str) -> bool:
+	return bool(RESPONSES_API_MODEL_PATTERN.match(llm))
 
-	Exact matches in MAX_TOKEN_DICT win first. Dated snapshots
-	(e.g. ``gpt-5.6-sol-2026-07-09``) fall back to their base model entry,
-	and unknown gpt-5 family variants fall back to the family context window
-	so that newly released snapshots keep working without a code change.
-	"""
+
+def is_legacy_reasoning_model(llm: str) -> bool:
+	return bool(LEGACY_REASONING_MODEL_PATTERN.match(llm))
+
+
+def get_max_token_size(llm: str) -> int:
 	if llm in MAX_TOKEN_DICT:
 		return MAX_TOKEN_DICT[llm]
 	base = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", llm)
 	if base in MAX_TOKEN_DICT:
 		return MAX_TOKEN_DICT[base]
-	if base.startswith(GPT_5_LONG_CONTEXT_PREFIXES):
-		return GPT_5_LONG_CONTEXT
-	return None
+	return DEFAULT_MAX_TOKEN_SIZE
 
 
 class OpenAILLM(BaseGenerator):
@@ -103,6 +94,7 @@ class OpenAILLM(BaseGenerator):
 		assert batch > 0, "batch size must be greater than 0."
 		self.batch = batch
 
+		explicit_max_tokens = kwargs.pop("max_token_size", None)
 		client_init_params = pop_params(AsyncOpenAI.__init__, kwargs)
 		self.client = AsyncOpenAI(**client_init_params)
 		try:
@@ -110,13 +102,12 @@ class OpenAILLM(BaseGenerator):
 		except KeyError:
 			self.tokenizer = tiktoken.get_encoding("o200k_base")
 
-		max_tokens = get_max_token_size(self.llm)
-		if max_tokens is None:
-			raise ValueError(
-				f"Model {self.llm} does not supported. "
-				f"Please select the model between {list(MAX_TOKEN_DICT.keys())}"
-			)
-		self.max_token_size = max_tokens - 7  # because of chat token usage
+		max_tokens = (
+			int(explicit_max_tokens)
+			if explicit_max_tokens is not None
+			else get_max_token_size(self.llm)
+		)
+		self.max_token_size = max_tokens - 7
 
 	@result_to_dataframe(["generated_texts", "generated_tokens", "generated_log_probs"])
 	def pure(self, previous_result: pd.DataFrame, *args, **kwargs):
@@ -170,17 +161,13 @@ class OpenAILLM(BaseGenerator):
 			)
 
 		loop = get_event_loop()
-		if (
-			self.llm.startswith("o1")
-			or self.llm.startswith("o3")
-			or self.llm.startswith("o4")
-		):
+		if is_legacy_reasoning_model(self.llm):
 			openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
 			tasks = [
 				self.get_result_reasoning(prompt, **openai_chat_params)
 				for prompt in prompts
 			]
-		elif self.llm.startswith("gpt-5"):
+		elif is_responses_api_model(self.llm):
 			max_tokens = kwargs.pop("max_tokens", None)
 			max_completion_tokens = kwargs.pop("max_completion_tokens", None)
 			if "max_output_tokens" not in kwargs:
@@ -247,7 +234,7 @@ class OpenAILLM(BaseGenerator):
 
 		prompt = truncate_by_token(prompt, self.tokenizer, self.max_token_size)
 
-		if self.llm.startswith("gpt-5"):
+		if is_responses_api_model(self.llm):
 			max_tokens = kwargs.pop("max_tokens", None)
 			max_completion_tokens = kwargs.pop("max_completion_tokens", None)
 			if "max_output_tokens" not in kwargs:
@@ -275,7 +262,7 @@ class OpenAILLM(BaseGenerator):
 			return
 
 		openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
-		if self.llm.startswith(("o1", "o3", "o4")):
+		if is_legacy_reasoning_model(self.llm):
 			max_tokens = openai_chat_params.pop("max_tokens", None)
 			if max_tokens is not None and "max_completion_tokens" not in openai_chat_params:
 				openai_chat_params["max_completion_tokens"] = max_tokens
@@ -397,8 +384,10 @@ class OpenAILLM(BaseGenerator):
 		return answer, tokens, pseudo_log_probs
 
 	async def get_result_gpt_5(self, prompt: Union[str, List[dict]], **kwargs):
-		if not self.llm.startswith("gpt-5"):
-			raise ValueError("get_result_gpt_5 is only for gpt-5 models.")
+		if not is_responses_api_model(self.llm):
+			raise ValueError(
+				"get_result_gpt_5 is only for Responses API models (gpt-5+, o5+)."
+			)
 		messages = parse_prompt(prompt)
 		response = await self.client.responses.create(
 			model=self.llm,

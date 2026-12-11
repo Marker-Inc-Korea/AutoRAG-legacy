@@ -166,7 +166,18 @@ async def test_gpt_5_responses_preserve_full_chat_history():
 
 @pytest.mark.parametrize(
 	"model_name",
-	["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-5.5", "gpt-5.4"],
+	[
+		"gpt-6.2",
+		"gpt-6.1",
+		"gpt-6",
+		"gpt-5.6",
+		"gpt-5.6-sol",
+		"gpt-5.6-terra",
+		"gpt-5.6-luna",
+		"gpt-5.5",
+		"gpt-5.4",
+		"o5-pro",
+	],
 )
 @patch.object(
 	openai.resources.responses.AsyncResponses,
@@ -187,26 +198,27 @@ def test_openai_llm_latest_models(model_name):
 
 
 def test_get_max_token_size():
-	# exact matches
+	assert get_max_token_size("gpt-6.2") == GPT_5_LONG_CONTEXT
 	assert get_max_token_size("gpt-5.6-sol") == GPT_5_LONG_CONTEXT
 	assert get_max_token_size("gpt-4o-mini") == 128_000
-	# dated snapshots fall back to the base model entry
 	assert get_max_token_size("gpt-5.6-sol-2026-07-09") == GPT_5_LONG_CONTEXT
 	assert get_max_token_size("gpt-4o-mini-2024-07-18") == 128_000
-	# unknown gpt-5.4+ variants fall back to the family context window
-	assert get_max_token_size("gpt-5.6-ultra") == GPT_5_LONG_CONTEXT
-	# retired models (gpt-5, gpt-5.1, ...) and unknown models return None
-	assert get_max_token_size("gpt-5") is None
-	assert get_max_token_size("gpt-5.1") is None
-	assert get_max_token_size("gpt-5-pro") is None
-	assert get_max_token_size("gpt-5-whatever") is None
-	assert get_max_token_size("not-a-model") is None
+	assert get_max_token_size("gpt-7-ultra") == GPT_5_LONG_CONTEXT
+	assert get_max_token_size("o5-mini") == GPT_5_LONG_CONTEXT
+	assert get_max_token_size("custom-future-model") == GPT_5_LONG_CONTEXT
 
 
-def test_retired_models_raise():
-	for retired_model in ["gpt-5", "gpt-5.1", "gpt-5-mini", "o1-preview", "gpt-4-32k"]:
-		with pytest.raises(ValueError, match="does not supported"):
-			OpenAILLM(project_dir=".", llm=retired_model, api_key="mock_openai_api_key")
+def test_unlisted_future_models_do_not_require_hardcoded_list():
+	for model_name in ["gpt-6", "gpt-6.1", "gpt-6.2", "gpt-7-pro", "o5", "custom-model"]:
+		instance = OpenAILLM(project_dir=".", llm=model_name, api_key="mock_openai_api_key")
+		assert instance.max_token_size == GPT_5_LONG_CONTEXT - 7
+	custom = OpenAILLM(
+		project_dir=".",
+		llm="custom-model",
+		api_key="mock_openai_api_key",
+		max_token_size=2_000_000,
+	)
+	assert custom.max_token_size == 2_000_000 - 7
 
 
 @patch.object(

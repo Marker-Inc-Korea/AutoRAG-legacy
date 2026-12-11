@@ -67,6 +67,21 @@ if AzureOpenAI is not None:
 	generator_models["azure_openai"] = AzureOpenAI
 
 try:
+	from llama_index.llms.anthropic import Anthropic
+
+	generator_models["anthropic"] = Anthropic
+except ImportError:
+	pass
+
+try:
+	from llama_index.llms.google_genai import GoogleGenAI
+
+	generator_models["google_genai"] = GoogleGenAI
+	generator_models["gemini"] = GoogleGenAI
+except ImportError:
+	pass
+
+try:
 	from llama_index.llms.huggingface import HuggingFaceLLM
 	from llama_index.llms.ollama import Ollama
 
