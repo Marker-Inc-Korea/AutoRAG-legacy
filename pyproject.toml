@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-urls = { Homepage = "https://github.com/Marker-Inc-Korea/AutoRAG" }
+urls = { Homepage = "https://github.com/Marker-Inc-Korea/AutoRAG-legacy", Repository = "https://github.com/Marker-Inc-Korea/AutoRAG-legacy" }
 dependencies = [
     "pydantic>=2.9.2",
     "numpy>=2.2.6",

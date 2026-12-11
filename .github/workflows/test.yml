@@ -1,0 +1,53 @@
+name: Unit Test
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+env:
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "17"
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc poppler-utils tesseract-ocr
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+      - name: Install Python 3.12
+        run: uv python install 3.12
+      - name: Install Venv
+        run: uv venv
+      - name: Install AutoRAG
+        run: uv sync --extra gpu --extra ko --extra parse --extra ja --link-mode=copy
+      - name: Upgrade pyOpenSSL
+        run: uv pip install --upgrade pyOpenSSL
+      - name: Install NLTK and download model
+        run: |
+          uv pip install nltk
+          uv run python -c "import nltk; nltk.download('punkt_tab')"
+          uv run python -c "import nltk; nltk.download('averaged_perceptron_tagger_eng')"
+      - name: Run AutoRAG tests
+        timeout-minutes: 20
+        run: uv run python -m pytest -o faulthandler_timeout=300 -o log_cli=true --log-cli-level=INFO -n auto tests
+      - name: Check clean ty scope
+        run: |
+          uv run --locked ty check autorag/data/chunk autorag/data/parse/base.py \
+            autorag/data/parse/clova.py autorag/nodes/util.py

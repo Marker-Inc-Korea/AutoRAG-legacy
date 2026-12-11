@@ -1,0 +1,79 @@
+name: Publish Python distributions to PyPI
+
+permissions:
+  contents: read
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "legacy-v*"
+
+jobs:
+  set-version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify release tag format
+        run: |
+          if ! echo "$GITHUB_REF_NAME" | grep -Eq '^(legacy-)?v[0-9]+\.[0-9]+\.[0-9]+([.-].+)?$'; then
+            echo "::error::Tag '$GITHUB_REF_NAME' is not a valid release tag (expected vX.Y.Z or legacy-vX.Y.Z)."
+            exit 1
+          fi
+      - name: Export tag
+        id: vars
+        run: |
+          TAG="${GITHUB_REF_NAME#legacy-}"
+          echo "tag=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Update project version
+        run: sed -i "s/^version = \".*\"/version = \"$RELEASE_VERSION\"/" pyproject.toml
+        env:
+          RELEASE_VERSION: ${{ steps.vars.outputs.tag }}
+      - name: Upload updated pyproject.toml
+        uses: actions/upload-artifact@v7
+        with:
+          name: pyproject-toml
+          path: pyproject.toml
+
+  publish:
+    runs-on: ubuntu-latest
+    needs: [set-version]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: "true"
+          cache-suffix: "3.11"
+      - uses: actions/download-artifact@v8
+        with:
+          name: pyproject-toml
+          path: .
+      - name: Install Python dependencies
+        run: uv sync --frozen --all-extras
+      - name: Build package
+        run: uv build
+      - name: Publish package
+        run: uv publish
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+
+  github-release:
+    runs-on: ubuntu-latest
+    needs: [publish]
+    permissions:
+      contents: write
+    steps:
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: "AutoRAG Legacy ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            Legacy Python AutoRAG maintenance release.
+            Install from PyPI: `pip install AutoRAG`
+
+            > This is a maintenance release of the original Python RAG AutoML tool.
+            > For AutoRAG 2.0 (the Personal Librarian agent), see https://github.com/Marker-Inc-Korea/AutoRAG.
