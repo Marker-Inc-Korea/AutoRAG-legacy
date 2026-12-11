@@ -81,7 +81,7 @@ def _add_multimodal_params(
 	def set_multimodal_api_key(
 		multimodal_model_name: str = "openai-gpt4o", _api_key: str = None
 	) -> str:
-		if multimodal_model_name in ["openai-gpt4o", "openai-gpt-4o-mini"]:
+		if multimodal_model_name.startswith("openai-"):
 			_api_key = (
 				os.getenv("OPENAI_API_KEY", None) if _api_key is None else _api_key
 			)
@@ -90,7 +90,7 @@ def _add_multimodal_params(
 					"Please set the OPENAI_API_KEY in the environment variable OPENAI_API_KEY "
 					"or directly set it on the config YAML file."
 				)
-		elif multimodal_model_name in ["anthropic-sonnet-3.5"]:
+		elif multimodal_model_name.startswith("anthropic-"):
 			_api_key = (
 				os.getenv("ANTHROPIC_API_KEY", None) if _api_key is None else _api_key
 			)
@@ -99,7 +99,7 @@ def _add_multimodal_params(
 					"Please set the ANTHROPIC_API_KEY in the environment variable ANTHROPIC_API_KEY "
 					"or directly set it on the config YAML file."
 				)
-		elif multimodal_model_name in ["gemini-1.5-flash", "gemini-1.5-pro"]:
+		elif multimodal_model_name.startswith("gemini-"):
 			_api_key = (
 				os.getenv("GEMINI_API_KEY", None) if _api_key is None else _api_key
 			)
@@ -108,7 +108,7 @@ def _add_multimodal_params(
 					"Please set the GEMINI_API_KEY in the environment variable GEMINI_API_KEY "
 					"or directly set it on the config YAML file."
 				)
-		elif multimodal_model_name in ["custom-azure-model"]:
+		elif multimodal_model_name == "custom-azure-model":
 			raise NotImplementedError(
 				"Custom Azure multimodal model is not supported yet."
 			)

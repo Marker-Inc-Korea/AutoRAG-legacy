@@ -389,7 +389,7 @@ def sem_score(
 def g_eval(
 	metric_inputs: List[MetricInput],
 	metrics: Optional[List[str]] = None,
-	model: str = "gpt-4-0125-preview",
+	model: str = "gpt-4o",
 	batch_size: int = 8,
 ) -> List[float]:
 	"""
@@ -402,7 +402,7 @@ def g_eval(
 	:param metrics: A list of metrics to use for evaluation.
 	    Default is all metrics, which is ['coherence', 'consistency', 'fluency', 'relevance'].
 	:param model: OpenAI model name.
-	    Default is 'gpt-4-0125-preview'.
+	    Default is 'gpt-4o'.
 	:param batch_size: The batch size for processing.
 	    Default is 8.
 	:return: G-Eval score.
@@ -422,7 +422,7 @@ async def async_g_eval(
 	generation_gt: List[str],
 	pred: str,
 	metrics: Optional[List[str]] = None,
-	model: str = "gpt-4-0125-preview",
+	model: str = "gpt-4o",
 ) -> float:
 	available_metrics = ["coherence", "consistency", "fluency", "relevance"]
 	if metrics is None:

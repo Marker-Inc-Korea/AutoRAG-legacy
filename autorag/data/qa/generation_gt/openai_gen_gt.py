@@ -25,15 +25,17 @@ async def make_gen_gt_openai(
 	passage_str = "\n".join(retrieval_gt_contents)
 	user_prompt = f"Text:\n<|text_start|>\n{passage_str}\n<|text_end|>\n\nQuestion:\n{query}\n\nAnswer:"
 
-	completion = await client.responses.parse(
-		model=model_name,
-		input=[
+	parse_kwargs = {
+		"model": model_name,
+		"input": [
 			{"role": "system", "content": system_prompt},
 			{"role": "user", "content": user_prompt},
 		],
-		temperature=0.0,
-		text_format=Response,
-	)
+		"text_format": Response,
+	}
+	if not model_name.startswith(("o1", "o3", "o4", "gpt-5")):
+		parse_kwargs["temperature"] = 0.0
+	completion = await client.responses.parse(**parse_kwargs)
 	response: Response = completion.output_parsed
 	return add_gen_gt(row, response.answer)
 

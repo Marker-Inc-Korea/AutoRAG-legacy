@@ -41,9 +41,9 @@ def generate_qa_ragas(
 		from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 
 	if generator_llm is None:
-		generator_llm = ChatOpenAI(model="gpt-3.5-turbo-16k")
+		generator_llm = ChatOpenAI(model="gpt-4o-mini")
 	if critic_llm is None:
-		critic_llm = ChatOpenAI(model="gpt-4-turbo")
+		critic_llm = ChatOpenAI(model="gpt-4o")
 	if embedding_model is None:
 		embedding_model = OpenAIEmbeddings()
 	if distributions is None:

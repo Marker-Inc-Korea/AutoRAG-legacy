@@ -86,7 +86,7 @@ class CohereReranker(BasePassageReranker):
 
 
 async def cohere_rerank_pure(
-	cohere_client: cohere.AsyncClient,
+	cohere_client: cohere.AsyncClientV2,
 	model: str,
 	query: str,
 	documents: List[str],

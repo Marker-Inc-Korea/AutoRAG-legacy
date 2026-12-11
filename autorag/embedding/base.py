@@ -102,6 +102,7 @@ class EmbeddingModel:
 				raise ValueError("Both 'type' and 'model_name' must be provided")
 			if target["type"] not in [
 				"openai",
+				"openai_like",
 				"huggingface",
 				"mock",
 				"ollama",
@@ -123,7 +124,7 @@ class EmbeddingModel:
 
 		_check_keys(option)
 
-		model_options = option
+		model_options = dict(option)
 		model_type = model_options.pop("type")
 
 		embedding_map = {

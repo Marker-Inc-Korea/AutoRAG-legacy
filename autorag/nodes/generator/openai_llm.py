@@ -58,6 +58,7 @@ MAX_TOKEN_DICT = {  # model name : token limit
 	"o1-pro": 200_000,
 	"o1-pro-2025-03-19": 200_000,
 	"o3": 200_000,
+	"o3-pro": 200_000,
 	"o3-mini": 200_000,
 	"o3-mini-2025-01-31": 200_000,
 	"o4-mini": 200_000,
@@ -168,24 +169,35 @@ class OpenAILLM(BaseGenerator):
 				)
 			)
 
-		openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
 		loop = get_event_loop()
 		if (
 			self.llm.startswith("o1")
 			or self.llm.startswith("o3")
 			or self.llm.startswith("o4")
 		):
+			openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
 			tasks = [
 				self.get_result_reasoning(prompt, **openai_chat_params)
 				for prompt in prompts
 			]
 		elif self.llm.startswith("gpt-5"):
+			max_tokens = kwargs.pop("max_tokens", None)
+			max_completion_tokens = kwargs.pop("max_completion_tokens", None)
+			if "max_output_tokens" not in kwargs:
+				resolved_max = (
+					max_completion_tokens
+					if max_completion_tokens is not None
+					else max_tokens
+				)
+				if resolved_max is not None:
+					kwargs["max_output_tokens"] = resolved_max
 			responses_create_params = pop_params(self.client.responses.create, kwargs)
 			tasks = [
 				self.get_result_gpt_5(prompt, **responses_create_params)
 				for prompt in prompts
 			]
 		else:
+			openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
 			tasks = [
 				self.get_result(prompt, **openai_chat_params) for prompt in prompts
 			]
@@ -235,19 +247,67 @@ class OpenAILLM(BaseGenerator):
 
 		prompt = truncate_by_token(prompt, self.tokenizer, self.max_token_size)
 
-		openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
+		if self.llm.startswith("gpt-5"):
+			max_tokens = kwargs.pop("max_tokens", None)
+			max_completion_tokens = kwargs.pop("max_completion_tokens", None)
+			if "max_output_tokens" not in kwargs:
+				resolved_max = (
+					max_completion_tokens
+					if max_completion_tokens is not None
+					else max_tokens
+				)
+				if resolved_max is not None:
+					kwargs["max_output_tokens"] = resolved_max
+			responses_params = pop_params(self.client.responses.create, kwargs)
+			stream = await self.client.responses.create(
+				model=self.llm,
+				input=parse_prompt(prompt),
+				stream=True,
+				**responses_params,
+			)
+			result = ""
+			async for event in stream:
+				if getattr(event, "type", None) == "response.output_text.delta":
+					delta = getattr(event, "delta", None)
+					if delta:
+						result += delta
+						yield result
+			return
 
-		stream = await self.client.chat.completions.create(
-			model=self.llm,
-			messages=parse_prompt(prompt),
-			logprobs=False,
-			n=1,
-			stream=True,
-			**openai_chat_params,
-		)
+		openai_chat_params = pop_params(self.client.chat.completions.create, kwargs)
+		if self.llm.startswith(("o1", "o3", "o4")):
+			max_tokens = openai_chat_params.pop("max_tokens", None)
+			if max_tokens is not None and "max_completion_tokens" not in openai_chat_params:
+				openai_chat_params["max_completion_tokens"] = max_tokens
+			for unsupported_param in (
+				"temperature",
+				"top_p",
+				"presence_penalty",
+				"frequency_penalty",
+				"logprobs",
+				"top_logprobs",
+				"logit_bias",
+			):
+				openai_chat_params.pop(unsupported_param, None)
+			stream = await self.client.chat.completions.create(
+				model=self.llm,
+				messages=parse_prompt(prompt),
+				n=1,
+				stream=True,
+				**openai_chat_params,
+			)
+		else:
+			stream = await self.client.chat.completions.create(
+				model=self.llm,
+				messages=parse_prompt(prompt),
+				logprobs=False,
+				n=1,
+				stream=True,
+				**openai_chat_params,
+			)
 		result = ""
 		async for chunk in stream:
-			if chunk.choices[0].delta.content is not None:
+			if chunk.choices and chunk.choices[0].delta.content is not None:
 				result += chunk.choices[0].delta.content
 				yield result
 
@@ -257,13 +317,17 @@ class OpenAILLM(BaseGenerator):
 	async def get_structured_result(
 		self, prompt: Union[str, List[Dict]], output_cls, **kwargs
 	):
-		if self.llm.startswith("gpt-3.5") or self.llm in [
-			"gpt-4",
-			"gpt-4-0613",
-			"gpt-4-32k",
-			"gpt-4-32k-0613",
-			"gpt-4-turbo",
-		]:
+		if (
+			self.llm.startswith("gpt-3.5")
+			or self.llm.startswith("gpt-4-turbo")
+			or self.llm
+			in [
+				"gpt-4",
+				"gpt-4-0613",
+				"gpt-4-32k",
+				"gpt-4-32k-0613",
+			]
+		):
 			raise ValueError("structured output is supported after the gpt-4o model.")
 
 		response = await self.client.responses.parse(
@@ -314,7 +378,9 @@ class OpenAILLM(BaseGenerator):
 			"top_logprobs",
 			"logit_bias",
 		]
-		kwargs["max_completion_tokens"] = kwargs.pop("max_tokens", None)
+		max_tokens = kwargs.pop("max_tokens", None)
+		if max_tokens is not None and "max_completion_tokens" not in kwargs:
+			kwargs["max_completion_tokens"] = max_tokens
 		for unsupported_param in unsupported_params:
 			kwargs.pop(unsupported_param, None)
 		messages = parse_prompt(prompt)
