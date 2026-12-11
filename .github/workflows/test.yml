@@ -9,9 +9,6 @@ on:
       - main
   workflow_dispatch:
 
-env:
-  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-
 permissions:
   contents: read
 
